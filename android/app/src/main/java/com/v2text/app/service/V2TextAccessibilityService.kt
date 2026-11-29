@@ -31,8 +31,26 @@ class V2TextAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}   // events are not used
     override fun onInterrupt() {}
 
-    private fun focused(): AccessibilityNodeInfo? =
-        rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+    /**
+     * The text field with the cursor. Android's "active window" is the one the user is touching, which can be
+     * v2Text's own bubble, so if that has no text field we search every window (focused window first).
+     * Needs flagRetrieveInteractiveWindows (accessibility_config.xml).
+     */
+    private fun focused(): AccessibilityNodeInfo? {
+        rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }?.let { return it }
+        val all = try { windows } catch (_: Exception) { null } ?: return null
+        for (w in all.sortedByDescending { it.isFocused }) {
+            if (w.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue
+            val node = w.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: continue
+            if (node.isEditable) return node
+        }
+        return null
+    }
+
+    /** Why insertion can't find a field, for History (helps diagnose app-specific problems). */
+    fun windowSummary(): String = try {
+        windows.joinToString("; ") { "${it.type}/${it.root?.packageName}${if (it.isFocused) "*" else ""}" }
+    } catch (_: Exception) { "?" }
 
     fun focusedPackage(): String? = focused()?.packageName?.toString()
 

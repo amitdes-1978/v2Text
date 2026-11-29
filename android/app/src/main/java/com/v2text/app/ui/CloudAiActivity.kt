@@ -20,6 +20,11 @@ import kotlinx.coroutines.launch
  */
 class CloudAiActivity : BasePage() {
     private lateinit var body: LinearLayout
+    /** Save what's typed in the visible fields. Runs automatically on leaving the screen or switching provider. */
+    private var saveSttFields: (() -> Unit)? = null
+    private var saveAiFields: (() -> Unit)? = null
+
+    override fun onPause() { saveSttFields?.invoke(); saveAiFields?.invoke(); super.onPause() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,12 +57,17 @@ class CloudAiActivity : BasePage() {
         val c = body.card()
         val sp = SttProvider.of(s.sttProvider)
         c.choice("Provider", SttProvider.entries.map { it.name to it.label }, sp.name) {
-            if (it != s.sttProvider) { s.sttProvider = it; s.sttBase = ""; s.sttModel = ""; render() }
+            if (it != s.sttProvider) { saveSttFields?.invoke(); saveSttFields = null; s.sttProvider = it; s.sttBase = ""; s.sttModel = ""; render() }
         }
         c.p(sp.note, 12f, 0.7f)
         val sBase = c.input("Base URL", s.sttBase.ifBlank { sp.defaultBase })
         val sModel = c.input("Model", s.sttModel.ifBlank { sp.defaultModel })
         val sKey = keyField(c, "stt_${sp.name}")
+        if (sp == SttProvider.GROQ) keyHelp(c, "Groq", "https://console.groq.com/keys",
+            "Sign in (free) → API Keys → Create API Key → copy it → paste above. Your key starts with gsk_.")
+        if (sp == SttProvider.SARVAM) keyHelp(c, "Sarvam", "https://dashboard.sarvam.ai",
+            "Sign in → API keys → create a key → copy it → paste above.")
+        saveSttFields = { saveStt(sp, sBase, sModel, sKey) }
         val sStatus = c.p("", 13f, 0.8f)
         c.p("Send these languages to the cloud (others stay on the phone). Leave all off to use cloud only when the " +
             "Speech engine is set to Cloud.", 12f, 0.7f)
@@ -82,12 +92,17 @@ class CloudAiActivity : BasePage() {
         a.toggle("Command Mode: select text, then tap the bubble and say what to change", s.commandMode) { s.commandMode = it }
         val ap = AiProvider.of(s.aiProvider)
         a.choice("Provider", AiProvider.entries.map { it.name to it.label }, ap.name) {
-            if (it != s.aiProvider) { s.aiProvider = it; s.aiBase = ""; s.aiModel = ""; render() }
+            if (it != s.aiProvider) { saveAiFields?.invoke(); saveAiFields = null; s.aiProvider = it; s.aiBase = ""; s.aiModel = ""; render() }
         }
         a.p(ap.note, 12f, 0.7f)
         val aBase = a.input("Base URL", s.aiBase.ifBlank { ap.defaultBase })
         val aModel = a.input("Model (tap 'Load models' to pick)", s.aiModel.ifBlank { ap.defaultModel })
         val aKey = if (ap.needsKey) keyField(a, "ai_${ap.name}") else null
+        if (ap == AiProvider.GROQ) keyHelp(a, "Groq", "https://console.groq.com/keys",
+            "The same free Groq key works for both speech and AI.")
+        if (ap == AiProvider.GEMINI) keyHelp(a, "Google AI Studio", "https://aistudio.google.com/apikey",
+            "Sign in → Create API key → copy it → paste above.")
+        saveAiFields = { saveAi(ap, aBase, aModel, aKey) }
         if (aBase.text.startsWith("http://")) a.p("⚠ http:// is unencrypted: use it only for a computer on your own Wi-Fi.", 12f, 0.8f)
         val aStatus = a.p("", 13f, 0.8f)
         val r2 = a.row()
@@ -127,15 +142,28 @@ class CloudAiActivity : BasePage() {
         }
     }
 
+    private fun keyHelp(parent: LinearLayout, who: String, url: String, steps: String) {
+        parent.p("How to get a free $who key: $steps", 12f, 0.75f)
+        parent.button("Open $who in the browser") {
+            startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        }
+    }
+
     private fun keyField(parent: LinearLayout, name: String): EditText {
         val has = app.secrets.get(name) != null
-        return parent.input(if (has) "API key saved (type to replace)" else "API key").apply {
+        parent.p(if (has) "✅ API key saved on this phone (encrypted)" else "⚠ No API key yet: paste one below", 13f)
+        return parent.input(if (has) "Paste a new key to replace it" else "Paste your API key here").apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             tag = name
         }
     }
 
-    private fun saveKey(f: EditText?) { f ?: return; val v = f.text.toString().trim(); if (v.isNotEmpty()) { app.secrets.put(f.tag as String, v); f.setText("") ; f.hint = "API key saved (type to replace)" } }
+    private fun saveKey(f: EditText?) {
+        f ?: return
+        // Pasted keys often carry spaces, line breaks or quotes: keep only the key itself.
+        val v = f.text.toString().trim().trim('"', '\'', '`').replace(Regex("""\s+"""), "")
+        if (v.isNotEmpty()) { app.secrets.put(f.tag as String, v); f.setText(""); f.hint = "Paste a new key to replace it" }
+    }
 
     private fun saveStt(p: SttProvider, base: EditText, model: EditText, key: EditText) {
         app.settings.sttBase = base.text.toString().trim().takeIf { it != p.defaultBase } ?: ""

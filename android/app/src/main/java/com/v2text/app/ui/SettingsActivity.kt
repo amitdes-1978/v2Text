@@ -40,6 +40,10 @@ class SettingsActivity : BasePage() {
 
         root.h2("Whisper engine")
         val w = root.card()
+        w.toggle("Fast mode (process only the length of your speech)", s.fastWindow) { s.fastWindow = it }
+        w.p("Whisper normally always works on a 30-second window, even for a 5-second sentence. Fast mode sizes " +
+            "the window to your speech, which is several times faster. Turn it off if you notice words being cut " +
+            "or changed, and tell the developer.", 12f, 0.7f)
         w.choice("CPU threads", listOf(2 to "2", 3 to "3", 4 to "4 (A52s big cores)", 6 to "6", 8 to "8"), s.threads) {
             s.threads = it
         }

@@ -286,6 +286,7 @@ class BubbleService : Service() {
         val rec = recorder ?: return
         mode = Mode.PROCESSING
         bubble?.state = BubbleView.State.PROCESSING
+        panel?.let { p -> val t = p.text.toString(); showPanel(if (t.startsWith("Listening") || t.startsWith("✏")) "Processing…" else "$t …") }
         val session = live; live = null
         val sel = selection; selection = null
         scope.launch {

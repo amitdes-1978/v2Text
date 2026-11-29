@@ -3,7 +3,7 @@
 Do these in order. Each step says what you should see when it's done.
 
 ## 1. Install (or update) the app
-1. Download the latest APK from [`releases/`](../releases/) (currently **v2Text-0.3.0-debug.apk**) and open it.
+1. Download the latest APK from [`releases/`](../releases/) (currently **v2Text-0.3.1-debug.apk**) and open it.
 2. If asked, allow **Install unknown apps** for Chrome or My Files. If Play Protect warns, tap **More details → Install anyway**.
 3. Updating from an older v2Text? Just tap **Update**: your model, history and settings are kept.
 

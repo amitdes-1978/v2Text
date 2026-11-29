@@ -45,7 +45,7 @@ Java_com_v2text_app_engine_WhisperNative_freeContext(JNIEnv *env, jclass clazz, 
 // Returns the concatenated segment text as UTF-8 bytes, or null if whisper_full failed.
 JNIEXPORT jbyteArray JNICALL
 Java_com_v2text_app_engine_WhisperNative_transcribe(JNIEnv *env, jclass clazz, jlong ptr,
-        jint threads, jfloatArray audio, jstring language, jbyteArray prompt, jint beamSize) {
+        jint threads, jfloatArray audio, jstring language, jbyteArray prompt, jint beamSize, jint audioCtx) {
     (void) clazz;
     struct whisper_context *ctx = (struct whisper_context *) ptr;
     if (!ctx) return NULL;
@@ -64,6 +64,9 @@ Java_com_v2text_app_engine_WhisperNative_transcribe(JNIEnv *env, jclass clazz, j
     p.single_segment = false;
     p.suppress_blank = true;
     p.suppress_nst = true;        // suppress non-speech tokens ("[Music]", "(laughs)", "♪") at decode time
+    // Encoder window in frames (50 per second). Whisper normally always encodes 30 s; for a 5 s dictation
+    // a window sized to the audio is several times faster. 0 = full 30 s window.
+    p.audio_ctx = audioCtx;
 
     const char *lang = language ? (*env)->GetStringUTFChars(env, language, NULL) : NULL;
     p.language = lang ? lang : "auto";

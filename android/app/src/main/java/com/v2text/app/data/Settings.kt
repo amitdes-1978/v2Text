@@ -53,6 +53,8 @@ class Settings(context: Context) {
         }
     var language: String get() = p.getString("language", "en-IN")!!; set(v) = p.edit().putString("language", v).apply()
     var threads: Int get() = p.getInt("threads", 4); set(v) = p.edit().putInt("threads", v).apply()
+    /** Size Whisper's encoder window to the audio instead of always 30 s (much faster for short dictation). */
+    var fastWindow: Boolean get() = p.getBoolean("fast_window", true); set(v) = p.edit().putBoolean("fast_window", v).apply()
     var beamSize: Int get() = p.getInt("beam", 1); set(v) = p.edit().putInt("beam", v).apply()
 
     var removeFillers: Boolean get() = p.getBoolean("fillers", true); set(v) = p.edit().putBoolean("fillers", v).apply()

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 typedef struct { jsize len; void *data; } Arr;
 
@@ -18,7 +19,7 @@ static jstring NewStringUTF(JNIEnv *e, const char *s) { (void)e; return (jstring
 
 jlong Java_com_v2text_app_engine_WhisperNative_initContext(JNIEnv *, jclass, jstring);
 void Java_com_v2text_app_engine_WhisperNative_freeContext(JNIEnv *, jclass, jlong);
-jbyteArray Java_com_v2text_app_engine_WhisperNative_transcribe(JNIEnv *, jclass, jlong, jint, jfloatArray, jstring, jbyteArray, jint);
+jbyteArray Java_com_v2text_app_engine_WhisperNative_transcribe(JNIEnv *, jclass, jlong, jint, jfloatArray, jstring, jbyteArray, jint, jint);
 jstring Java_com_v2text_app_engine_WhisperNative_detectedLanguage(JNIEnv *, jclass, jlong);
 jstring Java_com_v2text_app_engine_WhisperNative_systemInfo(JNIEnv *, jclass);
 jbyteArray Java_com_v2text_app_engine_WhisperNative_transcribeTimed(JNIEnv *, jclass, jlong, jint, jfloatArray, jstring, jbyteArray);
@@ -56,6 +57,16 @@ int main(int argc, char **argv) {
     if (!ctx) return 2;
     int n; float *pcm = load_wav(argv[2], &n); if (!pcm) return 3;
     Arr audio = { n, pcm };
+    if (argc > 4 && strcmp(argv[4], "speed") == 0) {   /* full 30 s window vs window sized to the audio */
+        int ctxs[2] = { 0, n / 320 + 128 };
+        for (int k = 0; k < 2; k++) {
+            struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
+            Arr *r = (Arr *)Java_com_v2text_app_engine_WhisperNative_transcribe(env, NULL, ctx, 4, (jfloatArray)&audio, (jstring)"en", NULL, 1, ctxs[k]);
+            clock_gettime(CLOCK_MONOTONIC, &t1);
+            printf("audio_ctx=%d -> %s, %.1f s\n", ctxs[k], r ? "OK" : "NULL", (t1.tv_sec - t0.tv_sec) + (t1.tv_nsec - t0.tv_nsec) / 1e9);
+        }
+        printf("DONE-SPEED\n"); return 0;
+    }
     if (argc > 4) {   /* v0.3 checks: timed whisper segments + parakeet */
         jlong badp = Java_com_v2text_app_engine_ParakeetNative_initContext(env, NULL, (jstring)"/nonexistent.bin");
         printf("parakeet missing model -> ctx=%lld (expect 0)\n", (long long)badp);
@@ -81,7 +92,7 @@ int main(int argc, char **argv) {
     };
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
         Arr *r = (Arr *)Java_com_v2text_app_engine_WhisperNative_transcribe(env, NULL, ctx, atoi(argv[3]), (jfloatArray)&audio,
-            (jstring)cases[i].lang, (jbyteArray)cases[i].prompt, cases[i].beam);
+            (jstring)cases[i].lang, (jbyteArray)cases[i].prompt, cases[i].beam, 0);
         jstring dl = Java_com_v2text_app_engine_WhisperNative_detectedLanguage(env, NULL, ctx);
         printf("case %u lang=%s beam=%d -> %s, %d bytes, detected=%s\n", i, cases[i].lang ? cases[i].lang : "auto",
                cases[i].beam, r ? "OK" : "NULL", r ? r->len : -1, dl ? (char *)dl : "-");
@@ -89,7 +100,7 @@ int main(int argc, char **argv) {
     }
     // very short and silent input (what a quick tap produces)
     float zeros[4000] = {0}; Arr z = { 4000, zeros };
-    Arr *r = (Arr *)Java_com_v2text_app_engine_WhisperNative_transcribe(env, NULL, ctx, 4, (jfloatArray)&z, (jstring)"en", NULL, 1);
+    Arr *r = (Arr *)Java_com_v2text_app_engine_WhisperNative_transcribe(env, NULL, ctx, 4, (jfloatArray)&z, (jstring)"en", NULL, 1, 0);
     printf("silence 0.25s -> %s %d bytes\n", r ? "OK" : "NULL", r ? r->len : -1);
     Java_com_v2text_app_engine_WhisperNative_freeContext(env, NULL, ctx);
     printf("DONE\n");

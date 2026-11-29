@@ -18,7 +18,7 @@ class V2TextApp : Application() {
     lateinit var controller: DictationController; private set
 
     val whisper by lazy {
-        WhisperEngine({ settings.model?.let { File(models.dir, it) } }, { settings.threads }, { settings.beamSize })
+        WhisperEngine({ settings.model?.let { File(models.dir, it) } }, { settings.threads }, { settings.beamSize }, { settings.fastWindow })
     }
     val android by lazy { AndroidRecognizerEngine(this) }
     val parakeet by lazy { com.v2text.app.engine.ParakeetEngine({ settings.parakeetModel?.let { File(models.dir, it) } }, { settings.threads }) }

@@ -212,7 +212,13 @@ class DictationController(private val app: V2TextApp) {
     /** Puts text into the focused field; on failure it is left on the clipboard. */
     fun insertText(text: String): Pair<InsertResult, String?> {
         val svc = V2TextAccessibilityService.instance
-        val res = svc?.insert(text, app.settings.blockedPackages) ?: InsertResult.SERVICE_OFF
+        var res = svc?.insert(text, app.settings.blockedPackages) ?: InsertResult.SERVICE_OFF
+        if (res == InsertResult.NO_FIELD && svc != null) {
+            Thread.sleep(400)   // focus may still be moving back from the bubble / notification shade
+            res = svc.insert(text, app.settings.blockedPackages)
+            if (res == InsertResult.NO_FIELD) CrashReport.record(app, "insert: no field; windows=${svc.windowSummary()}",
+                IllegalStateException("no focused editable field"))
+        }
         if (res != InsertResult.OK) copyToClipboard(text)
         return res to svc?.lastMethod
     }

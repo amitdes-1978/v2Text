@@ -30,7 +30,7 @@ object WhisperNative {
     @JvmStatic external fun initContext(path: String): Long
     @JvmStatic external fun freeContext(ptr: Long)
     @JvmStatic external fun transcribe(ptr: Long, threads: Int, audio: FloatArray, language: String?,
-                                       prompt: ByteArray?, beamSize: Int): ByteArray?
+                                       prompt: ByteArray?, beamSize: Int, audioCtx: Int): ByteArray?
     @JvmStatic external fun transcribeTimed(ptr: Long, threads: Int, audio: FloatArray, language: String?, prompt: ByteArray?): ByteArray?
     @JvmStatic external fun detectedLanguage(ptr: Long): String?
     @JvmStatic external fun systemInfo(): String
@@ -42,7 +42,7 @@ object WhisperNative {
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WhisperEngine(private val modelFile: () -> File?, private val threads: () -> Int,
-                    private val beamSize: () -> Int) : SpeechEngine, TimedEngine {
+                    private val beamSize: () -> Int, private val fastWindow: () -> Boolean = { true }) : SpeechEngine, TimedEngine {
     override val id = "whisper"
     override val label = "Whisper (whisper.cpp, on-device)"
 
@@ -77,7 +77,7 @@ class WhisperEngine(private val modelFile: () -> File?, private val threads: () 
                 .filter { it.isNotBlank() }.joinToString(" ")
             val t0 = System.nanoTime()
             val bytes = WhisperNative.transcribe(ptr, threads(), audio, profile.whisperLanguage,
-                prompt.ifBlank { null }?.toByteArray(Charsets.UTF_8), beamSize())
+                prompt.ifBlank { null }?.toByteArray(Charsets.UTF_8), beamSize(), if (fastWindow()) audioCtxFor(audio.size) else 0)
                 ?: throw SttException("Whisper failed to decode this recording.", SttException.Kind.FAILED)
             val secs = (System.nanoTime() - t0) / 1e9
             Transcript(String(bytes, Charsets.UTF_8).trim(), id, model, WhisperNative.detectedLanguage(ptr), secs)
@@ -93,6 +93,17 @@ class WhisperEngine(private val modelFile: () -> File?, private val threads: () 
                 ?: throw SttException("Whisper failed to decode this audio.", SttException.Kind.FAILED)
             com.v2text.app.core.Segment.parseTimed(String(bytes, Charsets.UTF_8))
         }
+
+    companion object {
+        /**
+         * Encoder window for [samples] of 16 kHz audio: 50 frames per second plus ~2.5 s of margin, capped at
+         * Whisper's full 1500 (30 s). Returns 0 (full window) when the audio is long enough that it wouldn't help.
+         */
+        fun audioCtxFor(samples: Int): Int {
+            val ctx = samples / 320 + 128
+            return if (ctx >= 1400) 0 else ctx.coerceAtLeast(256)
+        }
+    }
 
     override fun release() {
         if (ptr != 0L) { WhisperNative.freeContext(ptr); ptr = 0L; loadedPath = null }
