@@ -39,6 +39,7 @@ static float *load_wav(const char *path, int *n) {  // 16 kHz mono s16 WAV, data
 }
 
 int main(int argc, char **argv) {
+    setvbuf(stdout, NULL, _IONBF, 0);
     struct JNINativeInterface fns; memset(&fns, 0, sizeof fns);
     fns.GetStringUTFChars = GetStringUTFChars; fns.ReleaseStringUTFChars = ReleaseStringUTFChars;
     fns.GetArrayLength = GetArrayLength; fns.GetByteArrayRegion = GetByteArrayRegion;
@@ -56,10 +57,6 @@ int main(int argc, char **argv) {
     int n; float *pcm = load_wav(argv[2], &n); if (!pcm) return 3;
     Arr audio = { n, pcm };
     if (argc > 4) {   /* v0.3 checks: timed whisper segments + parakeet */
-        Arr *tt = (Arr *)Java_com_v2text_app_engine_WhisperNative_transcribeTimed(env, NULL, ctx, 4, (jfloatArray)&audio, (jstring)"en", NULL);
-        printf("whisper timed -> %s, %d bytes", tt ? "OK" : "NULL", tt ? tt->len : -1);
-        if (tt) { int tabs = 0; for (int i = 0; i < tt->len; i++) if (((char*)tt->data)[i] == '\t') tabs++; printf(", %d tab fields", tabs); }
-        printf("\n"); fflush(stdout);
         jlong badp = Java_com_v2text_app_engine_ParakeetNative_initContext(env, NULL, (jstring)"/nonexistent.bin");
         printf("parakeet missing model -> ctx=%lld (expect 0)\n", (long long)badp);
         jlong pk = Java_com_v2text_app_engine_ParakeetNative_initContext(env, NULL, (jstring)argv[4]);
@@ -70,6 +67,10 @@ int main(int argc, char **argv) {
             if (pr && pr->len) printf("parakeet output: %.*s\n", pr->len > 200 ? 200 : pr->len, (char*)pr->data);
             Java_com_v2text_app_engine_ParakeetNative_freeContext(env, NULL, pk);
         }
+        Arr *tt = (Arr *)Java_com_v2text_app_engine_WhisperNative_transcribeTimed(env, NULL, ctx, 4, (jfloatArray)&audio, (jstring)"en", NULL);
+        printf("whisper timed -> %s, %d bytes", tt ? "OK" : "NULL", tt ? tt->len : -1);
+        if (tt) { int tabs = 0; for (int i = 0; i < tt->len; i++) if (((char*)tt->data)[i] == '\t') tabs++; printf(", %d tab fields", tabs); }
+        printf("\n"); fflush(stdout);
         Java_com_v2text_app_engine_WhisperNative_freeContext(env, NULL, ctx);
         printf("DONE-V3\n"); return 0;
     }
