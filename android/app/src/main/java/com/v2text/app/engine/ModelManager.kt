@@ -15,9 +15,10 @@ import java.security.MessageDigest
  * so they are verified by loading instead.
  */
 class ModelManager(context: Context) {
-    data class ModelInfo(val name: String, val note: String, val sha1: String?) {
-        val fileName get() = "ggml-$name.bin"
-        val url get() = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$fileName"
+    data class ModelInfo(val name: String, val note: String, val sha1: String?, val explicitFile: String? = null,
+                         val explicitUrl: String? = null, val sizeBytes: Long = -1) {
+        val fileName get() = explicitFile ?: "ggml-$name.bin"
+        val url get() = explicitUrl ?: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$fileName"
     }
 
     val catalog = listOf(
@@ -26,10 +27,26 @@ class ModelManager(context: Context) {
         ModelInfo("base-q5_1", "quantized base · smaller, slightly less accurate", null),
         ModelInfo("small-q5_1", "~190 MiB · much better Indian English, Hindi, Gujarati; a few seconds slower", null),
         ModelInfo("small", "466 MiB · same accuracy as small-q5_1, larger and slower", "55356645c2b361a969dfd0ef2c5a50d530afd8d5"),
+        ModelInfo("large-v3-turbo-q5_0", "547 MiB · most accurate Whisper; likely slow on the A52s (try the Benchmark)",
+            "e050f7970618a659205450ad97eb95a18d69c9ee"),
     )
 
     val dir = File(context.filesDir, "models").apply { mkdirs() }
     private val resolver = context.contentResolver
+
+    /**
+     * Parakeet models published by whisper.cpp (ggml-org/parakeet-GGUF). The file list is read live from
+     * Hugging Face's public API instead of being hard-coded, so it is always current.
+     */
+    fun parakeetCatalog(): List<ModelInfo> {
+        val c = URL(PARAKEET_API).openConnection() as HttpURLConnection
+        c.connectTimeout = 15000; c.readTimeout = 15000
+        val body = try { c.inputStream.bufferedReader().use { it.readText() } } finally { c.disconnect() }
+        return parseParakeetCatalog(body)
+    }
+
+    fun installedParakeet(): List<File> = installed().filter { it.name.contains("parakeet") }
+    fun installedWhisper(): List<File> = installed().filter { !it.name.contains("parakeet") }
 
     fun installed(): List<File> = dir.listFiles { f -> f.name.endsWith(".bin") }?.sortedBy { it.name } ?: emptyList()
 
@@ -100,6 +117,25 @@ class ModelManager(context: Context) {
         if (magic != 0x67676d6c) {
             f.delete()
             throw IllegalStateException("Not a whisper.cpp ggml model (bad header). Use a ggml-*.bin file.")
+        }
+    }
+
+    companion object {
+        const val PARAKEET_REPO = "ggml-org/parakeet-GGUF"
+        const val PARAKEET_API = "https://huggingface.co/api/models/$PARAKEET_REPO?blobs=true"
+
+        fun parseParakeetCatalog(json: String): List<ModelInfo> {
+            val sib = org.json.JSONObject(json).optJSONArray("siblings") ?: return emptyList()
+            return (0 until sib.length()).mapNotNull { i ->
+                val o = sib.getJSONObject(i)
+                val f = o.optString("rfilename")
+                if (!f.endsWith(".bin") || !f.contains("parakeet") || f.contains("/")) return@mapNotNull null
+                val size = o.optLong("size", -1)
+                val mb = if (size > 0) "${size / 1_048_576} MiB · " else ""
+                ModelInfo(f.removePrefix("ggml-").removeSuffix(".bin"),
+                    "${mb}English + 24 European languages, very fast. No Hindi/Gujarati.", null,
+                    explicitFile = f, explicitUrl = "https://huggingface.co/$PARAKEET_REPO/resolve/main/$f", sizeBytes = size)
+            }.sortedBy { if (it.sizeBytes > 0) it.sizeBytes else Long.MAX_VALUE }
         }
     }
 }

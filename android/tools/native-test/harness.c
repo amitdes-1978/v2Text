@@ -21,6 +21,10 @@ void Java_com_v2text_app_engine_WhisperNative_freeContext(JNIEnv *, jclass, jlon
 jbyteArray Java_com_v2text_app_engine_WhisperNative_transcribe(JNIEnv *, jclass, jlong, jint, jfloatArray, jstring, jbyteArray, jint);
 jstring Java_com_v2text_app_engine_WhisperNative_detectedLanguage(JNIEnv *, jclass, jlong);
 jstring Java_com_v2text_app_engine_WhisperNative_systemInfo(JNIEnv *, jclass);
+jbyteArray Java_com_v2text_app_engine_WhisperNative_transcribeTimed(JNIEnv *, jclass, jlong, jint, jfloatArray, jstring, jbyteArray);
+jlong Java_com_v2text_app_engine_ParakeetNative_initContext(JNIEnv *, jclass, jstring);
+void Java_com_v2text_app_engine_ParakeetNative_freeContext(JNIEnv *, jclass, jlong);
+jbyteArray Java_com_v2text_app_engine_ParakeetNative_transcribe(JNIEnv *, jclass, jlong, jint, jfloatArray);
 
 static float *load_wav(const char *path, int *n) {  // 16 kHz mono s16 WAV, data chunk search
     FILE *f = fopen(path, "rb"); if (!f) return NULL;
@@ -51,6 +55,24 @@ int main(int argc, char **argv) {
     if (!ctx) return 2;
     int n; float *pcm = load_wav(argv[2], &n); if (!pcm) return 3;
     Arr audio = { n, pcm };
+    if (argc > 4) {   /* v0.3 checks: timed whisper segments + parakeet */
+        Arr *tt = (Arr *)Java_com_v2text_app_engine_WhisperNative_transcribeTimed(env, NULL, ctx, 4, (jfloatArray)&audio, (jstring)"en", NULL);
+        printf("whisper timed -> %s, %d bytes", tt ? "OK" : "NULL", tt ? tt->len : -1);
+        if (tt) { int tabs = 0; for (int i = 0; i < tt->len; i++) if (((char*)tt->data)[i] == '\t') tabs++; printf(", %d tab fields", tabs); }
+        printf("\n"); fflush(stdout);
+        jlong badp = Java_com_v2text_app_engine_ParakeetNative_initContext(env, NULL, (jstring)"/nonexistent.bin");
+        printf("parakeet missing model -> ctx=%lld (expect 0)\n", (long long)badp);
+        jlong pk = Java_com_v2text_app_engine_ParakeetNative_initContext(env, NULL, (jstring)argv[4]);
+        printf("parakeet ctx=%s\n", pk ? "OK" : "NULL"); fflush(stdout);
+        if (pk) {
+            Arr *pr = (Arr *)Java_com_v2text_app_engine_ParakeetNative_transcribe(env, NULL, pk, 4, (jfloatArray)&audio);
+            printf("parakeet transcribe -> %s, %d bytes\n", pr ? "OK" : "NULL", pr ? pr->len : -1);
+            if (pr && pr->len) printf("parakeet output: %.*s\n", pr->len > 200 ? 200 : pr->len, (char*)pr->data);
+            Java_com_v2text_app_engine_ParakeetNative_freeContext(env, NULL, pk);
+        }
+        Java_com_v2text_app_engine_WhisperNative_freeContext(env, NULL, ctx);
+        printf("DONE-V3\n"); return 0;
+    }
     const char *hi = "नमस्ते, यह हिंदी में बोला गया संदेश है।";
     Arr prompt = { (jsize)strlen(hi), (void *)hi };
     struct { const char *lang; Arr *prompt; int beam; } cases[] = {

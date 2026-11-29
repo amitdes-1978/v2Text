@@ -74,6 +74,17 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
             "avg mic start ${c.getDouble(8).toInt()} ms"
     }
 
+    data class Usage(val sessions: Int, val words: Int, val wpm: Int, val minutesSaved: Int)
+
+    /** Totals for the stats card: words dictated, speaking speed, and time saved vs typing at 40 wpm. */
+    fun usage(): Usage = readableDatabase.rawQuery(
+        "SELECT COUNT(*), COALESCE(SUM(words),0), COALESCE(SUM(audio_seconds),0) FROM sessions WHERE status IN ('ok','preview','insert_failed')",
+        null).use { c ->
+        c.moveToFirst()
+        val words = c.getInt(1); val mins = c.getDouble(2) / 60
+        Usage(c.getInt(0), words, if (mins > 0) (words / mins).toInt() else 0, maxOf(0, (words / 40.0 - mins).toInt()))
+    }
+
     private fun row(c: Cursor): SessionRow {
         fun s(n: String) = c.getColumnIndex(n).let { if (c.isNull(it)) null else c.getString(it) }
         fun d(n: String) = c.getColumnIndex(n).let { if (c.isNull(it)) 0.0 else c.getDouble(it) }

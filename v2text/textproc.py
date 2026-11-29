@@ -17,7 +17,7 @@ PROTECTED_PATTERNS = [
     # Indian vehicle registration: GJ 01 AB 1234, MH12DE1433, KA-05-MN-2020
     ("vehicle_reg", r"\b[A-Za-z]{2}[ -]?\d{1,2}[ -]?[A-Za-z]{1,3}[ -]?\d{4}\b"),
     ("date", r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b"),
-    ("time", r"\b\d{1,2}(?::\d{2})?\s?(?:[ap]\.?m\.?)(?![\w])"),
+    ("time", r"\b\d{1,2}(?::\d{2})?\s?(?:[ap]\.m\.|[ap]m)(?![\w])"),  # never swallow a sentence's full stop
     ("time24", r"\b\d{1,2}:\d{2}\b"),
     ("amount", r"(?:₹|rs\.?\s?|inr\s?|\$)\s?\d[\d,]*(?:\.\d+)?"),
     ("measure", r"\b\d[\d,]*(?:\.\d+)?\s?(?:%|kg|km|kl|mt|tonnes?|litres?|liters?|l)\b"),
@@ -113,6 +113,7 @@ def apply_spoken_commands(text: str) -> str:
     return text
 
 
+_DETERMINERS = {"the", "a", "an", "my", "your", "his", "her", "our", "their", "its", "this", "that", "every"}
 _ORD = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"]
 _ORD_RE = re.compile(r"(?:(?<=^)|(?<=[\s.,;:]))(" + "|".join(_ORD) + r")(?:ly)?\b[,:]?\s+", re.I)
 
@@ -125,6 +126,9 @@ def format_lists(text: str) -> str:
     ms = list(_ORD_RE.finditer(text))
     seq = []
     for m in ms:
+        prev = re.search(r"([^\W\d_]+)\s*$", text[: m.start()])
+        if prev and prev.group(1).lower() in _DETERMINERS:
+            continue  # "the first part" is a phrase, not a list marker
         if len(seq) < len(_ORD) and m.group(1).lower() == _ORD[len(seq)]:
             seq.append(m)
     if len(seq) < 2:

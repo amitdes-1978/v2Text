@@ -83,3 +83,11 @@ def test_change_log_records_steps():
 def test_devanagari_untouched():
     s = "मैं कल ऑफिस आऊंगा"
     assert clean(s, fillers=get_profile("hi").fillers) == s
+
+
+def test_ordinals_inside_phrases_are_not_lists():
+    assert clean("here is the first part and the second part") == "Here is the first part and the second part"
+
+
+def test_protected_time_keeps_sentence_full_stop():
+    assert tp.find_protected("Meet at 4 pm.") == ["4 pm"]

@@ -37,7 +37,7 @@ object TextProcessor {
         """https?://\S+|www\.\S+""",                                              // url
         """\b[A-Za-z]{2}[ -]?\d{1,2}[ -]?[A-Za-z]{1,3}[ -]?\d{4}\b""",            // vehicle reg: GJ 01 AB 1234
         """\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b""",                                 // date
-        """\b\d{1,2}(?::\d{2})?\s?[ap]\.?m\.?(?!\w)""",                            // time
+        """\b\d{1,2}(?::\d{2})?\s?(?:[ap]\.m\.|[ap]m)(?!\w)""",                      // time (never swallows a sentence's full stop)
         """\b\d{1,2}:\d{2}\b""",                                                    // 24h time
         """(?:₹|rs\.?\s?|inr\s?|\$)\s?\d[\d,]*(?:\.\d+)?""",                        // amount
         """\b\d[\d,]*(?:\.\d+)?\s?(?:%|kg|km|kl|mt|tonnes?|litres?|liters?|l)\b""", // measure
@@ -90,6 +90,10 @@ object TextProcessor {
     fun applySpokenCommands(text: String): String =
         spoken.fold(text) { t, (rx, rep) -> rx.replace(t) { rep } }
 
+    // An ordinal right after one of these is part of a phrase ("the first part"), not a list marker.
+    private val DETERMINERS = setOf("the", "a", "an", "my", "your", "his", "her", "our", "their", "its", "this", "that", "every")
+    private val lastWord = Regex("""([\p{L}]+)\s*$""")
+
     private val ORD = listOf("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
     private val ordRe = Regex("""(?:(?<=^)|(?<=[\s.,;:]))(${ORD.joinToString("|")})(?:ly)?\b[,:]?\s+""", I)
 
@@ -97,6 +101,8 @@ object TextProcessor {
     fun formatLists(text: String): String {
         val seq = mutableListOf<MatchResult>()
         for (m in ordRe.findAll(text)) {
+            val prev = lastWord.find(text.substring(0, m.range.first))?.groupValues?.get(1)?.lowercase()
+            if (prev in DETERMINERS) continue
             if (seq.size < ORD.size && m.groupValues[1].lowercase() == ORD[seq.size]) seq += m
         }
         if (seq.size < 2) return text
@@ -235,6 +241,7 @@ object TextProcessor {
     fun patternsForCompatCheck(): List<String> = listOf(
         protectedRegex.pattern, fillerRegex("um|उम्म|અં").pattern, scratchRe.pattern, sentenceSplit.pattern,
         corrRe.pattern, timeRe.pattern, ordRe.pattern, shortOrNumeric.pattern, wholeWord("l n g").pattern,
-        snippetRegex("my signature").pattern, sentenceStart.pattern, wordRe.pattern, repeatRe.pattern, iForms.pattern,
-    ) + TranscriptFilter.patternsForCompatCheck() + spoken.map { it.first.pattern } + TIDY.map { it.pattern }
+        snippetRegex("my signature").pattern, sentenceStart.pattern, wordRe.pattern, repeatRe.pattern, iForms.pattern, lastWord.pattern,
+    ) + TranscriptFilter.patternsForCompatCheck() + ToneRules.patternsForCompatCheck() +
+        Protect.patternsForCompatCheck() + Shortcuts.patternsForCompatCheck() + spoken.map { it.first.pattern } + TIDY.map { it.pattern }
 }

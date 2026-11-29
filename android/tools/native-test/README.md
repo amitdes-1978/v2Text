@@ -12,3 +12,10 @@ cmake --build build
 qemu-aarch64-static -cpu max build/qtest ggml-random-tiny-eot.bin ../../third_party/whisper.cpp/../../../samples/jfk.wav 4
 ```
 Any 16 kHz mono 16-bit WAV works as the second argument. Expect ~15 min under emulation.
+
+v0.3 checks (timestamped Whisper segments + Parakeet) run instead when a Parakeet model is given as the 4th
+argument, e.g. whisper.cpp's own test model `models/for-tests-ggml-parakeet-tdt.bin`:
+
+```bash
+qemu-aarch64-static -cpu max build/qtest ggml-random-tiny-eot.bin jfk.wav 4 for-tests-ggml-parakeet-tdt.bin
+```

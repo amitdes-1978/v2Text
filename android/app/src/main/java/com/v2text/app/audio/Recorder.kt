@@ -118,6 +118,12 @@ class Recorder(
         return out to t
     }
 
+    /** Samples captured so far in the current take (for live transcription). */
+    fun capturedSize(): Int = synchronized(lock) { buf.size }
+
+    /** Copy of captured samples [from, to) without copying the whole take. */
+    fun copyRange(from: Int, to: Int): ShortArray = synchronized(lock) { buf.copyRange(from, to) }
+
     /** Discard the current take (user cancelled or dragged the bubble). */
     fun cancel() {
         synchronized(lock) { capturing = false; buf = ShortArrayBuilder() }
@@ -135,6 +141,21 @@ class Recorder(
         private val parts = ArrayList<ShortArray>()
         var size = 0; private set
         fun add(p: ShortArray) { parts += p; size += p.size }
+        fun copyRange(from: Int, to: Int): ShortArray {
+            val end = minOf(to, size); if (from >= end) return ShortArray(0)
+            val out = ShortArray(end - from); var pos = 0; var o = 0
+            for (p in parts) {
+                val pEnd = pos + p.size
+                if (pEnd > from && pos < end) {
+                    val s = maxOf(from, pos) - pos; val e = minOf(end, pEnd) - pos
+                    p.copyInto(out, o, s, e); o += e - s
+                }
+                pos = pEnd
+                if (pos >= end) break
+            }
+            return out
+        }
+
         fun build(): ShortArray {
             val out = ShortArray(size); var o = 0
             for (p in parts) { p.copyInto(out, o); o += p.size }

@@ -4,6 +4,8 @@ import android.content.Context
 import com.v2text.app.core.CleanOptions
 import com.v2text.app.core.DictEntry
 import com.v2text.app.core.Languages
+import com.v2text.app.core.Tone
+import com.v2text.app.core.VoiceShortcut
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -13,6 +15,42 @@ class Settings(context: Context) {
 
     var engine: String get() = p.getString("engine", "whisper")!!; set(v) = p.edit().putString("engine", v).apply()
     var model: String? get() = p.getString("model", null); set(v) = p.edit().putString("model", v).apply()
+    var parakeetModel: String? get() = p.getString("parakeet_model", null); set(v) = p.edit().putString("parakeet_model", v).apply()
+
+    // ---- v0.3: Vowen-style features
+    /** Master switch: when true nothing (audio or text) is ever sent off the phone. */
+    var offlineOnly: Boolean get() = p.getBoolean("offline_only", true); set(v) = p.edit().putBoolean("offline_only", v).apply()
+    var cloudConsent: Boolean get() = p.getBoolean("cloud_consent", false); set(v) = p.edit().putBoolean("cloud_consent", v).apply()
+    var sttProvider: String get() = p.getString("stt_provider", "GROQ")!!; set(v) = p.edit().putString("stt_provider", v).apply()
+    var sttBase: String get() = p.getString("stt_base", "")!!; set(v) = p.edit().putString("stt_base", v).apply()
+    var sttModel: String get() = p.getString("stt_model", "")!!; set(v) = p.edit().putString("stt_model", v).apply()
+    /** Use cloud speech for these languages only (e.g. Hindi/Gujarati), local engine for the rest. Empty = all. */
+    var cloudLanguages: Set<String> get() = p.getStringSet("cloud_langs", emptySet())!!; set(v) = p.edit().putStringSet("cloud_langs", v).apply()
+    var aiEnabled: Boolean get() = p.getBoolean("ai_enabled", false); set(v) = p.edit().putBoolean("ai_enabled", v).apply()
+    var aiProvider: String get() = p.getString("ai_provider", "GEMINI")!!; set(v) = p.edit().putString("ai_provider", v).apply()
+    var aiBase: String get() = p.getString("ai_base", "")!!; set(v) = p.edit().putString("ai_base", v).apply()
+    var aiModel: String get() = p.getString("ai_model", "")!!; set(v) = p.edit().putString("ai_model", v).apply()
+    var commandMode: Boolean get() = p.getBoolean("command_mode", true); set(v) = p.edit().putBoolean("command_mode", v).apply()
+    var liveText: Boolean get() = p.getBoolean("live_text", true); set(v) = p.edit().putBoolean("live_text", v).apply()
+    var pauseMusic: Boolean get() = p.getBoolean("pause_music", true); set(v) = p.edit().putBoolean("pause_music", v).apply()
+    var shortcutsEnabled: Boolean get() = p.getBoolean("shortcuts_on", true); set(v) = p.edit().putBoolean("shortcuts_on", v).apply()
+    var defaultTone: Tone get() = Tone.of(p.getString("tone_default", "FORMAL")); set(v) = p.edit().putString("tone_default", v.name).apply()
+
+    var toneOverrides: Map<String, Tone>
+        get() { val o = JSONObject(p.getString("tone_overrides", "{}")!!); return o.keys().asSequence().associateWith { Tone.of(o.getString(it)) } }
+        set(v) = p.edit().putString("tone_overrides", JSONObject(v.mapValues { it.value.name }).toString()).apply()
+
+    var shortcuts: List<VoiceShortcut>
+        get() {
+            val a = JSONArray(p.getString("shortcuts", "[]")!!)
+            return (0 until a.length()).map { i -> a.getJSONObject(i).let {
+                VoiceShortcut(it.getString("phrase"), VoiceShortcut.Kind.valueOf(it.getString("kind")), it.getString("target"), it.optBoolean("on", true)) } }
+        }
+        set(v) {
+            val a = JSONArray()
+            v.forEach { a.put(JSONObject().put("phrase", it.phrase).put("kind", it.kind.name).put("target", it.target).put("on", it.enabled)) }
+            p.edit().putString("shortcuts", a.toString()).apply()
+        }
     var language: String get() = p.getString("language", "en-IN")!!; set(v) = p.edit().putString("language", v).apply()
     var threads: Int get() = p.getInt("threads", 4); set(v) = p.edit().putInt("threads", v).apply()
     var beamSize: Int get() = p.getInt("beam", 1); set(v) = p.edit().putInt("beam", v).apply()

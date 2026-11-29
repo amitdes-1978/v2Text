@@ -3,7 +3,7 @@
 Do these in order. Each step says what you should see when it's done.
 
 ## 1. Install (or update) the app
-1. Download the latest APK from [`releases/`](../releases/) (currently **v2Text-0.2.0-debug.apk**) and open it.
+1. Download the latest APK from [`releases/`](../releases/) (currently **v2Text-0.3.0-debug.apk**) and open it.
 2. If asked, allow **Install unknown apps** for Chrome or My Files. If Play Protect warns, tap **More details → Install anyway**.
 3. Updating from an older v2Text? Just tap **Update**: your model, history and settings are kept.
 
@@ -50,6 +50,17 @@ notification appears (Android requires it whenever an app can use the mic).
 ✅ Your sentence appears in the box. The first run on base may take a few seconds; tell us how long.
 
 Then try WhatsApp, Gmail or Samsung Notes: tap into the message box first, then use the bubble.
+
+## 7. Optional extras (0.3.0)
+* **Live text:** on by default (Settings → Microphone). Your words appear above the bubble while you talk.
+* **Tones:** Cloud & AI → "Each app gets the right tone". Defaults: Casual for chats, Formal for email, Raw for terminals.
+* **Voice shortcuts:** More → Voice shortcuts → + App / + Web. Then tap the bubble and say just the phrase.
+* **Transcribe files & meetings:** More → Transcribe files & meetings.
+* **Faster English:** Speech engine → Parakeet → Download (Hindi/Gujarati still use Whisper).
+* **Cloud speech / AI with your own key (optional):** More → Cloud & AI → turn off "Offline only" → read the notice →
+  choose a provider (e.g. Groq for speech, Gemini or Groq for AI) → paste your key → **Test connection**.
+  Tip: send only Hindi and Gujarati to the cloud, and keep English on the phone.
+* **Command Mode:** with an AI key set, select text in any app, tap the bubble, and say what to change.
 
 ## If something goes wrong
 * **Bubble flashes orange and v2Text opens**: something isn't set up yet; the message says what.

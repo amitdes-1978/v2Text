@@ -23,6 +23,10 @@ class SettingsActivity : BasePage() {
 
         root.h2("Microphone")
         val m = root.card()
+        m.toggle("Show my words live while I talk", s.liveText) { s.liveText = it }
+        m.p("Finished phrases are transcribed during pauses, so text appears as you speak and only the last phrase " +
+            "is left when you stop. Uses more battery on long dictation.", 12f, 0.7f)
+        m.toggle("Pause music while I talk", s.pauseMusic) { s.pauseMusic = it }
         m.toggle("Pre-roll: keep mic open while the bubble is shown", s.preroll) { s.preroll = it }
         m.p("Protects the first word if you start speaking as you tap. Android's green mic indicator stays on while " +
             "the bubble is visible. Restart the bubble after changing.", 12f, 0.7f)

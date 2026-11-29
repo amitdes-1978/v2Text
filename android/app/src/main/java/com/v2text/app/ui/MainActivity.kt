@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : BasePage() {
     private lateinit var setupBox: LinearLayout
     private lateinit var crashBox: LinearLayout
+    private lateinit var statsBox: LinearLayout
     private lateinit var engineBox: LinearLayout
     private lateinit var bubbleBtn: android.widget.Button
     private lateinit var progress: TextView
@@ -34,6 +35,8 @@ class MainActivity : BasePage() {
         crashBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(crashBox)
         root.p("Private voice typing. Speech is recognised on this phone; nothing is uploaded.", 14f, 0.8f)
+
+        statsBox = root.card()
 
         root.h2("1 · Setup")
         setupBox = root.card()
@@ -66,6 +69,9 @@ class MainActivity : BasePage() {
 
         root.h2("More")
         val more = root.card()
+        more.button("Transcribe files & meetings") { startActivity(Intent(this, TranscribeActivity::class.java)) }
+        more.button("Cloud & AI (your keys) · tones · Command Mode") { startActivity(Intent(this, CloudAiActivity::class.java)) }
+        more.button("Voice shortcuts") { startActivity(Intent(this, ShortcutsActivity::class.java)) }
         more.button("History, retry & copy") { startActivity(Intent(this, HistoryActivity::class.java)) }
         more.button("Dictionary & snippets") { startActivity(Intent(this, DictionaryActivity::class.java)) }
         more.button("Settings") { startActivity(Intent(this, SettingsActivity::class.java)) }
@@ -77,9 +83,26 @@ class MainActivity : BasePage() {
     override fun onResume() {
         super.onResume()
         renderCrash()
+        renderStats()
         renderSetup()
         renderEngine()
         bubbleBtn.text = if (BubbleService.running) "Stop bubble" else "Start bubble"
+    }
+
+    private fun renderStats() {
+        statsBox.removeAllViews()
+        val st = app.db.usage()
+        if (st.words == 0) { statsBox.p("Your stats appear here after your first dictation.", 13f, 0.7f); return }
+        val r = statsBox.row()
+        fun stat(v: String, label: String) = r.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(context).apply { text = v; textSize = 22f; setTypeface(typeface, android.graphics.Typeface.BOLD) })
+            addView(TextView(context).apply { text = label; textSize = 12f; alpha = 0.7f })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        stat("%,d".format(st.words), "words")
+        stat(st.wpm.toString(), "words / min")
+        stat("${st.minutesSaved}", "min saved")
+        statsBox.p("${st.sessions} dictations · vs typing at 40 words/min", 11f, 0.6f)
     }
 
     private fun renderCrash() {
@@ -156,8 +179,26 @@ class MainActivity : BasePage() {
     private fun renderEngine() {
         val s = app.settings
         engineBox.removeAllViews()
-        engineBox.choice("Engine", listOf("whisper" to "Whisper (whisper.cpp) · offline", "android" to "Android on-device recognizer"),
-            s.engine) { if (it != s.engine) { s.engine = it; app.whisper.release(); renderEngine() } }
+        engineBox.choice("Engine", listOf("whisper" to "Whisper · on-device, 99 languages",
+            "parakeet" to "Parakeet (NVIDIA) · on-device, fastest, English + European",
+            "android" to "Phone's own recognizer · on-device", "cloud" to "Cloud speech · your own key"),
+            s.engine) { if (it != s.engine) { s.engine = it; app.whisper.release(); app.parakeet.release(); renderEngine() } }
+
+        if (s.engine == "parakeet") { renderParakeet(); return }
+        if (s.engine == "cloud") {
+            val cfg = app.sttConfig()
+            engineBox.p(when {
+                s.offlineOnly -> "⚠ Offline-only is on. Open Cloud & AI to allow cloud speech."
+                cfg == null || cfg.key.isBlank() -> "⚠ Add your provider and API key in Cloud & AI."
+                else -> "✅ ${cfg.provider.label} · ${cfg.model}"
+            }, 14f)
+            engineBox.p("Audio is sent straight to your provider with your key. Free tiers (e.g. Groq) have limits. " +
+                "Tip: keep Whisper as the engine and send only Hindi/Gujarati to the cloud (Cloud & AI → languages).", 12f, 0.7f)
+            engineBox.button("Open Cloud & AI (your keys)") { startActivity(Intent(this, CloudAiActivity::class.java)) }
+            return
+        }
+        if (s.cloudLanguages.isNotEmpty() && app.sttConfig() != null)
+            engineBox.p("☁ ${s.cloudLanguages.joinToString { Languages.get(it).label }} go to cloud speech; everything else stays on the phone.", 12f, 0.8f)
 
         if (s.engine == "whisper") {
             WhisperNative.unavailableReason?.let { engineBox.p("⚠ $it", 13f) }
@@ -169,7 +210,7 @@ class MainActivity : BasePage() {
             engineBox.addView(progress)
             if (downloading != null) engineBox.button("Cancel download") { cancelDownload = true }
             app.models.catalog.forEach { m -> modelRow(m, m.fileName in installed) }
-            app.models.installed().filter { f -> app.models.catalog.none { it.fileName == f.name } }.forEach { f ->
+            app.models.installedWhisper().filter { f -> app.models.catalog.none { it.fileName == f.name } }.forEach { f ->
                 val r = engineBox.row()
                 r.addView(TextView(this).apply { text = "${f.name}  (${f.length() / 1_048_576} MiB, imported)"; textSize = 13f },
                     LinearLayout.LayoutParams(0, -2, 2f))
@@ -205,15 +246,45 @@ class MainActivity : BasePage() {
         }
     }
 
-    private fun modelRow(m: ModelManager.ModelInfo, installed: Boolean) {
+    private var parakeetList: List<ModelManager.ModelInfo>? = null
+
+    private fun renderParakeet() {
         val s = app.settings
+        WhisperNative.unavailableReason?.let { engineBox.p("⚠ $it", 13f) }
+        engineBox.p("Model in use: ${s.parakeetModel ?: "none"}", 14f)
+        engineBox.p("Parakeet is very fast and accurate for English (incl. Indian English) and 24 European languages. " +
+            "It can't do Hindi or Gujarati: those automatically use Whisper (if installed) or cloud speech.", 12f, 0.7f)
+        (progress.parent as? LinearLayout)?.removeView(progress)
+        engineBox.addView(progress)
+        if (downloading != null) engineBox.button("Cancel download") { cancelDownload = true }
+        val installed = app.models.installedParakeet().map { it.name }.toSet()
+        val list = parakeetList
+        if (list == null) {
+            engineBox.p("Loading the model list from huggingface.co…", 13f, 0.8f)
+            scope.launch {
+                parakeetList = withContext(Dispatchers.IO) { runCatching { app.models.parakeetCatalog() }.getOrElse { emptyList() } }
+                if (parakeetList.isNullOrEmpty()) progress.text = "Couldn't load the Parakeet model list (no internet?)."
+                renderEngine()
+            }
+        } else list.forEach { modelRow(it, it.fileName in installed, parakeet = true) }
+        app.models.installedParakeet().filter { f -> list.orEmpty().none { it.fileName == f.name } }.forEach { f ->
+            modelRow(ModelManager.ModelInfo(f.name, "${f.length() / 1_048_576} MiB · installed", null, explicitFile = f.name), true, parakeet = true)
+        }
+    }
+
+    private fun modelRow(m: ModelManager.ModelInfo, installed: Boolean, parakeet: Boolean = false) {
+        val s = app.settings
+        val inUse = if (parakeet) s.parakeetModel == m.fileName else s.model == m.fileName
         // Name and description on their own full-width lines; buttons underneath (no truncation on phones)
-        engineBox.p((if (m.name == RECOMMENDED) "★ " else "") + m.name + (if (s.model == m.fileName) "   ✅ in use" else
+        engineBox.p((if (!parakeet && m.name == RECOMMENDED) "★ " else "") + m.name + (if (inUse) "   ✅ in use" else
             if (installed) "   ✓ installed" else ""), 16f).apply { setPadding(0, dp(10), 0, 0) }
-        engineBox.p(m.note + if (m.name == RECOMMENDED) " · recommended for best accuracy" else "", 12f, 0.7f)
+        engineBox.p(m.note + if (!parakeet && m.name == RECOMMENDED) " · recommended for best accuracy" else "", 12f, 0.7f)
         val r = engineBox.row()
         if (installed) {
-            r.smallButton(if (s.model == m.fileName) "In use" else "Use") { s.model = m.fileName; app.whisper.release(); renderEngine() }
+            r.smallButton(if (inUse) "In use" else "Use") {
+                if (parakeet) { s.parakeetModel = m.fileName; app.parakeet.release() } else { s.model = m.fileName; app.whisper.release() }
+                renderEngine()
+            }
             r.smallButton("Delete") { app.models.file(m.fileName)?.let(::confirmDelete) }
         } else r.smallButton(if (downloading == m.fileName) "Downloading…" else "Download") { confirmDownload(m) }
             .apply { isEnabled = downloading == null }
@@ -221,6 +292,7 @@ class MainActivity : BasePage() {
 
     private fun confirmDelete(f: java.io.File) = alert("Delete ${f.name}?", "You can download it again later.", "Delete") {
         if (app.settings.model == f.name) { app.whisper.release(); app.settings.model = null }
+        if (app.settings.parakeetModel == f.name) { app.parakeet.release(); app.settings.parakeetModel = null }
         app.models.delete(f); renderEngine()
     }
 
@@ -254,7 +326,8 @@ class MainActivity : BasePage() {
             }
             downloading = null
             result.onSuccess { f ->
-                if (app.settings.model == null) app.settings.model = f.name
+                if (f.name.contains("parakeet")) { if (app.settings.parakeetModel == null) app.settings.parakeetModel = f.name }
+                else if (app.settings.model == null) app.settings.model = f.name
                 progress.text = "✅ ${f.name} installed and selected. Dictations that failed earlier can be " +
                     "re-transcribed from History → Retry."
             }.onFailure {

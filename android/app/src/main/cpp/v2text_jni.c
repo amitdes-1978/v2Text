@@ -5,6 +5,7 @@
 // NewStringUTF() aborts the process on invalid (modified) UTF-8.
 #include <jni.h>
 #include <android/log.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "whisper.h"
@@ -91,6 +92,48 @@ Java_com_v2text_app_engine_WhisperNative_transcribe(JNIEnv *env, jclass clazz, j
         size_t l = strlen(t);
         memcpy(buf + off, t, l);
         off += l;
+    }
+    jbyteArray out = (*env)->NewByteArray(env, (jsize) off);
+    (*env)->SetByteArrayRegion(env, out, 0, (jsize) off, (const jbyte *) buf);
+    free(buf);
+    return out;
+}
+
+// Same as transcribe, but returns one line per segment: "<t0_ms>\t<t1_ms>\t<text>\n" (UTF-8).
+// Used for file / meeting transcription (subtitles, timestamps).
+JNIEXPORT jbyteArray JNICALL
+Java_com_v2text_app_engine_WhisperNative_transcribeTimed(JNIEnv *env, jclass clazz, jlong ptr,
+        jint threads, jfloatArray audio, jstring language, jbyteArray prompt) {
+    (void) clazz;
+    struct whisper_context *ctx = (struct whisper_context *) ptr;
+    if (!ctx) return NULL;
+    struct whisper_full_params p = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    p.n_threads = threads;
+    p.print_realtime = false; p.print_progress = false; p.print_timestamps = false; p.print_special = false;
+    p.translate = false; p.no_context = true; p.no_timestamps = false; p.single_segment = false;
+    p.suppress_blank = true; p.suppress_nst = true;
+    const char *lang = language ? (*env)->GetStringUTFChars(env, language, NULL) : NULL;
+    p.language = lang ? lang : "auto";
+    char *prompt_c = copy_bytes(env, prompt);
+    p.initial_prompt = prompt_c;
+    jsize n = (*env)->GetArrayLength(env, audio);
+    jfloat *samples = (*env)->GetFloatArrayElements(env, audio, NULL);
+    int rc = whisper_full(ctx, p, samples, n);
+    (*env)->ReleaseFloatArrayElements(env, audio, samples, JNI_ABORT);
+    if (lang) (*env)->ReleaseStringUTFChars(env, language, lang);
+    free(prompt_c);
+    if (rc != 0) return NULL;
+    int segs = whisper_full_n_segments(ctx);
+    size_t cap = 64;
+    for (int i = 0; i < segs; i++) cap += strlen(whisper_full_get_segment_text(ctx, i)) + 48;
+    char *buf = (char *) malloc(cap);
+    if (!buf) return NULL;
+    size_t off = 0;
+    for (int i = 0; i < segs; i++) {
+        // whisper timestamps are in units of 10 ms
+        long long t0 = (long long) whisper_full_get_segment_t0(ctx, i) * 10;
+        long long t1 = (long long) whisper_full_get_segment_t1(ctx, i) * 10;
+        off += (size_t) snprintf(buf + off, cap - off, "%lld\t%lld\t%s\n", t0, t1, whisper_full_get_segment_text(ctx, i));
     }
     jbyteArray out = (*env)->NewByteArray(env, (jsize) off);
     (*env)->SetByteArrayRegion(env, out, 0, (jsize) off, (const jbyte *) buf);

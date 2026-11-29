@@ -8,12 +8,22 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Used ONLY when the user taps "Download" for a speech model. Audio is never uploaded. -->
+    <!-- Used for model downloads, and for cloud speech / AI only when the user turns them on with their own key. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- App list for voice shortcuts and per-app tones -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Opening web shortcuts -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
         </intent>
     </queries>
 
@@ -24,6 +34,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@android:style/Theme.DeviceDefault.DayNight"
         android:supportsRtl="true">
 
@@ -38,6 +49,11 @@
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.SettingsActivity" android:exported="false" android:label="Settings" />
         <activity android:name=".ui.BenchmarkActivity" android:exported="false" android:label="Benchmark" />
+        <activity android:name=".ui.CloudAiActivity" android:exported="false" android:label="Cloud &amp; AI (your keys)"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.ShortcutsActivity" android:exported="false" android:label="Voice shortcuts" />
+        <activity android:name=".ui.TranscribeActivity" android:exported="false" android:label="Transcribe files &amp; meetings"
+            android:windowSoftInputMode="adjustResize" />
 
         <service android:name=".service.BubbleService"
             android:exported="false"

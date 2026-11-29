@@ -19,10 +19,12 @@ add_subdirectory(${WHISPER_DIR}/ggml ${CMAKE_BINARY_DIR}/ggml)
 add_library(v2text_whisper SHARED
     ${WHISPER_DIR}/src/whisper.cpp
     ${WHISPER_DIR}/src/aneforge/whisper-aneforge.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/v2text_jni.c)
+    ${WHISPER_DIR}/src/parakeet.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/v2text_jni.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/v2text_parakeet_jni.c)
 target_include_directories(v2text_whisper PRIVATE
     ${WHISPER_DIR}/include ${WHISPER_DIR}/src ${WHISPER_DIR}/ggml/include)
-target_compile_definitions(v2text_whisper PRIVATE GGML_USE_CPU WHISPER_VERSION="vendored")
+target_compile_definitions(v2text_whisper PRIVATE GGML_USE_CPU WHISPER_VERSION="vendored" PARAKEET_VERSION="vendored")
 target_compile_options(v2text_whisper PRIVATE -O3 -march=armv8.2-a+fp16+dotprod
     -fvisibility=hidden -ffunction-sections -fdata-sections)
 target_link_options(v2text_whisper PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL

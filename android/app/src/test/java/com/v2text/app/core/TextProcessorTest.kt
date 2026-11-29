@@ -67,4 +67,14 @@ class TextProcessorTest {
 
     @Test fun hindiFillerRemoved() =
         assertEquals("मैं कल आऊंगा", clean("अं मैं कल आऊंगा", CleanOptions(fillers = Languages.get("hi").fillers)))
+
+    @Test fun ordinalsInsidePhrasesAreNotLists() {
+        assertEquals("Here is the first part and the second part", clean("here is the first part and the second part"))
+        assertEquals("Steps:\n1. Open the app\n2. Tap start", clean("steps first open the app, second tap start"))
+    }
+
+    @Test fun protectedTimeDoesNotSwallowFullStop() {
+        assertEquals(listOf("4 pm"), TextProcessor.findProtected("Meet at 4 pm."))
+        assertEquals(listOf("4 p.m."), TextProcessor.findProtected("Meet at 4 p.m. sharp"))
+    }
 }

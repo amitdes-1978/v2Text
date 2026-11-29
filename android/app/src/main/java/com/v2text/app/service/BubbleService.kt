@@ -58,6 +58,10 @@ class BubbleService : Service() {
     private var recorder: Recorder? = null
 
     private enum class Mode { IDLE, HOLD, TOGGLE, PROCESSING }
+    private var live: LiveSession? = null
+    private var selection: String? = null
+    private var panel: android.widget.TextView? = null
+    private var focusRequest: android.media.AudioFocusRequest? = null
     private var mode = Mode.IDLE
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -210,14 +214,71 @@ class BubbleService : Service() {
         mode = Mode.HOLD
         bubble?.handsFree = false
         bubble?.state = BubbleView.State.STARTING   // switches to RECORDING when real audio arrives
+        val s = app.settings
+        // Command Mode: if text is selected (and AI is set up), the speech becomes an instruction for it.
+        selection = if (s.commandMode && app.ai.configured() != null)
+            V2TextAccessibilityService.instance?.selectedText(s.blockedPackages) else null
         try { rec.start() } catch (e: Exception) {
-            mode = Mode.IDLE; flash(BubbleView.State.ERROR); toast(e.message ?: "Microphone unavailable")
+            mode = Mode.IDLE; flash(BubbleView.State.ERROR); toast(e.message ?: "Microphone unavailable"); return
         }
+        if (s.pauseMusic) pauseMusic()
+        when {
+            selection != null -> showPanel("✏️ Say what to change in the selected text…")
+            s.liveText -> {
+                showPanel("Listening…")
+                live = LiveSession(app, rec) { text -> main.post { showPanel(text.takeLast(220)) } }.also { it.start(scope) }
+            }
+        }
+    }
+
+    // ---- live text panel (overlay above the bubble; never focusable or touchable)
+    private fun showPanel(text: String) {
+        val bp = params ?: return
+        val dm = resources.displayMetrics
+        val tv = panel ?: android.widget.TextView(this).apply {
+            setTextColor(0xFFFFFFFF.toInt()); textSize = 15f; maxLines = 5
+            setPadding((14 * dm.density).toInt(), (10 * dm.density).toInt(), (14 * dm.density).toInt(), (10 * dm.density).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 18 * dm.density; setColor(0xE6202024.toInt()) }
+            val lp = WindowManager.LayoutParams((dm.widthPixels - 32 * dm.density).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = (16 * dm.density).toInt()
+                y = (bp.y - 130 * dm.density).toInt().coerceAtLeast((48 * dm.density).toInt())
+            }
+            wm.addView(this, lp); panel = this
+        }
+        tv.text = text
+    }
+
+    private fun hidePanel(delayMs: Long = 0) {
+        // Only hide while idle, so a delayed hide never removes the panel of a newer recording.
+        main.postDelayed({ if (mode == Mode.IDLE) {
+            panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }; panel = null } }, delayMs)
+    }
+
+    // ---- music pauses while you talk (transient exclusive audio focus), resumes after
+    private fun pauseMusic() {
+        val am = getSystemService(android.media.AudioManager::class.java)
+        val req = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+            .setAudioAttributes(android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .build()
+        if (am.requestAudioFocus(req) == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focusRequest = req
+    }
+
+    private fun resumeMusic() {
+        focusRequest?.let { getSystemService(android.media.AudioManager::class.java).abandonAudioFocusRequest(it) }
+        focusRequest = null
     }
 
     private fun cancelTake() {
         if (mode == Mode.HOLD || mode == Mode.TOGGLE) {
+            live?.cancel(); live = null; selection = null
             recorder?.cancel(); mode = Mode.IDLE; bubble?.state = BubbleView.State.IDLE
+            resumeMusic(); hidePanel()
         }
     }
 
@@ -225,12 +286,16 @@ class BubbleService : Service() {
         val rec = recorder ?: return
         mode = Mode.PROCESSING
         bubble?.state = BubbleView.State.PROCESSING
+        val session = live; live = null
+        val sel = selection; selection = null
         scope.launch {
             val out = withContext(Dispatchers.Default) {
                 val (pcm, timing) = try { rec.stop() } catch (t: Throwable) {
                     com.v2text.app.CrashReport.record(this@BubbleService, "recorder.stop", t); ShortArray(0) to null
                 }
-                controller.processSafely(pcm, timing, rec.route)
+                resumeMusic()
+                val prefix = try { session?.finish() } catch (t: Throwable) { null }
+                controller.processSafely(pcm, timing, rec.route, prefix, sel)
             }
             report(out)
         }
@@ -238,8 +303,10 @@ class BubbleService : Service() {
 
     private fun report(out: DictationController.Outcome) {
         mode = Mode.IDLE
+        if (out.status == "ok" && out.clean.isNotEmpty()) { showPanel("✓ " + out.clean.takeLast(220)); hidePanel(1500) } else hidePanel()
         when (out.status) {
             "ok" -> flash(BubbleView.State.DONE)
+            "shortcut" -> { flash(BubbleView.State.DONE); toast(out.clean) }
             "preview" -> { flash(BubbleView.State.DONE); resultNotification(out, "Tap Insert to type it", insert = true) }
             "too_short" -> { flash(BubbleView.State.ERROR); toast(out.error ?: "Too short") }
             "insert_failed" -> { flash(BubbleView.State.ERROR); resultNotification(out, out.error ?: "", insert = true) }
@@ -284,7 +351,9 @@ class BubbleService : Service() {
     private fun toast(msg: String) = main.post { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
 
     override fun onDestroy() {
+        live?.cancel(); resumeMusic()
         recorder?.close(); recorder = null
+        panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }; panel = null
         bubble?.let { wm.removeView(it) }; bubble = null
         scope.cancel()
         running = false

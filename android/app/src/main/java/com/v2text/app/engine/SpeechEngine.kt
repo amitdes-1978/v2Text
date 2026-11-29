@@ -1,6 +1,7 @@
 package com.v2text.app.engine
 
 import com.v2text.app.core.LanguageProfile
+import com.v2text.app.core.Segment
 
 /** Verbatim engine output. Never edited after it is produced. */
 data class Transcript(
@@ -28,4 +29,9 @@ interface SpeechEngine {
     suspend fun warmUp() {}
 
     fun release() {}
+}
+
+/** Engines that can return timestamped segments (file and meeting transcription, subtitles). */
+interface TimedEngine {
+    suspend fun transcribeTimed(audio: FloatArray, profile: LanguageProfile, hints: List<String>, context: String? = null): List<Segment>
 }

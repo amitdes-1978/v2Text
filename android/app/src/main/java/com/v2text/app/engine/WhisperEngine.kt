@@ -31,6 +31,7 @@ object WhisperNative {
     @JvmStatic external fun freeContext(ptr: Long)
     @JvmStatic external fun transcribe(ptr: Long, threads: Int, audio: FloatArray, language: String?,
                                        prompt: ByteArray?, beamSize: Int): ByteArray?
+    @JvmStatic external fun transcribeTimed(ptr: Long, threads: Int, audio: FloatArray, language: String?, prompt: ByteArray?): ByteArray?
     @JvmStatic external fun detectedLanguage(ptr: Long): String?
     @JvmStatic external fun systemInfo(): String
 }
@@ -41,7 +42,7 @@ object WhisperNative {
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WhisperEngine(private val modelFile: () -> File?, private val threads: () -> Int,
-                    private val beamSize: () -> Int) : SpeechEngine {
+                    private val beamSize: () -> Int) : SpeechEngine, TimedEngine {
     override val id = "whisper"
     override val label = "Whisper (whisper.cpp, on-device)"
 
@@ -80,6 +81,17 @@ class WhisperEngine(private val modelFile: () -> File?, private val threads: () 
                 ?: throw SttException("Whisper failed to decode this recording.", SttException.Kind.FAILED)
             val secs = (System.nanoTime() - t0) / 1e9
             Transcript(String(bytes, Charsets.UTF_8).trim(), id, model, WhisperNative.detectedLanguage(ptr), secs)
+        }
+
+    override suspend fun transcribeTimed(audio: FloatArray, profile: LanguageProfile, hints: List<String>, context: String?): List<com.v2text.app.core.Segment> =
+        withContext(thread) {
+            ensureLoaded()
+            val prompt = listOf(profile.prompt, if (hints.isEmpty()) "" else "Vocabulary: ${hints.joinToString(", ")}.",
+                context?.takeLast(160)?.trim() ?: "").filter { it.isNotBlank() }.joinToString(" ")
+            val bytes = WhisperNative.transcribeTimed(ptr, threads(), audio, profile.whisperLanguage,
+                prompt.ifBlank { null }?.toByteArray(Charsets.UTF_8))
+                ?: throw SttException("Whisper failed to decode this audio.", SttException.Kind.FAILED)
+            com.v2text.app.core.Segment.parseTimed(String(bytes, Charsets.UTF_8))
         }
 
     override fun release() {

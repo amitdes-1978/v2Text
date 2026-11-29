@@ -62,7 +62,7 @@ class DictationControllerTest {
         // No accessibility service in tests -> text can't be typed, so it must be on the clipboard.
         assertEquals("insert_failed", out.status)
         assertEquals(InsertResult.SERVICE_OFF, out.insert)
-        assertEquals("The LNG tanker GJ 01 AB 1234 arrives at 5 pm", out.clean)
+        assertEquals("The LNG tanker GJ 01 AB 1234 arrives at 5 pm.", out.clean)   // Formal tone (default) ends the sentence
         val row = app.db.get(out.id)!!
         assertEquals("um the l n g tanker GJ 01 AB 1234 arrives at 4 pm, actually 5 pm", row.verbatim)
         assertEquals(out.clean, row.clean)

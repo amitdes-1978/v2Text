@@ -36,6 +36,16 @@ class V2TextAccessibilityService : AccessibilityService() {
 
     fun focusedPackage(): String? = focused()?.packageName?.toString()
 
+    /** Selected text in the focused field (Command Mode), or null if nothing is selected. Never password fields. */
+    fun selectedText(blocked: List<String>): String? {
+        val node = focused() ?: return null
+        if (node.isPassword || node.packageName?.toString() in blocked || node.isShowingHintText) return null
+        val text = node.text?.toString() ?: return null
+        val a = node.textSelectionStart; val b = node.textSelectionEnd
+        if (a < 0 || b < 0 || a == b) return null
+        return text.substring(minOf(a, b).coerceIn(0, text.length), maxOf(a, b).coerceIn(0, text.length)).takeIf { it.isNotBlank() }
+    }
+
     /**
      * Up to [max] characters before the cursor in the focused field, only for context continuation
      * (opt-in). Never for password fields or blocked apps; never stored or sent anywhere.
