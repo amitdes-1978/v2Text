@@ -119,6 +119,7 @@ Use the same clips for every engine you compare.
 | Text formatter, diagnostics, gain, WER/CER, WAV I/O (JVM tests) | ✅ 23/23 |
 | Pipeline with real SQLite / prefs / clipboard / files (Robolectric, fake engine) | ✅ 12/12 |
 | Whisper JNI on emulated arm64 (qemu, NEON/FP16/DOTPROD), random-weights tiny model, 5 language/beam cases + silence | ✅ no crash |
+| Parakeet JNI + timestamped Whisper segments on emulated arm64 (whisper.cpp's Parakeet test model) | ✅ load, transcribe, correct ms timestamps |
 | Android lint | ✅ 0 errors |
 | Whisper inference with a real model | ❌ **not run**: the build machine couldn't download models |
 | Install, setup checklist, bubble, mic service, history, notifications | ✅ seen working on a Galaxy A52s (0.1.0) |

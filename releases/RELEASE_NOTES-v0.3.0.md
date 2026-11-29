@@ -1,6 +1,6 @@
 **Vowen-style features, still free.** Local by default; your own keys for the rest. Installs over earlier versions (same signing key).
 
-> ⚠️ Pre-release. Built and tested with 80 automated tests and Android lint (Parakeet native check on emulated arm64: in progress),
+> ⚠️ Pre-release. Built and tested with 80 automated tests, Android lint, and the native Whisper + Parakeet code run on emulated arm64 (A52s CPU features),
 > but these features have **not yet been tried on a real phone**. Please report what works.
 
 ### New
