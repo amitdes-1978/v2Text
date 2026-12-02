@@ -64,9 +64,12 @@ class TranscribeActivity : BasePage() {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "video/*")), REQ_FILE)
         }
-        recordBtn = root.button("● Record a meeting") { toggleMeeting() }
-        root.p("Meetings: keep this screen open (it stays on). Records the room through the phone's mic; Android doesn't " +
-            "allow recording the other side of phone calls.", 12f, 0.7f)
+        recordBtn = root.button("● Record a talk or meeting") { toggleMeeting() }
+        root.p("Records through the phone's mic and keeps going with the screen locked or in other apps (stop it here or " +
+            "from the notification). The transcript is saved under Recent. Put the phone near the speaker.", 12f, 0.7f)
+        root.p("Phone / WhatsApp / Zoom calls: Android doesn't let any app record a call on the same phone. Use your " +
+            "phone's built-in call recording or the meeting app's own recording, then tap \"Transcribe an audio or " +
+            "video file\" above. Or record on a second phone placed next to the speaker.", 12f, 0.7f)
         status = root.p("", 13f, 0.85f)
         resultBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(resultBox)
@@ -77,7 +80,7 @@ class TranscribeActivity : BasePage() {
         renderRecent()
     }
 
-    override fun onDestroy() { cancel = true; recorder?.stop(); super.onDestroy() }
+    override fun onDestroy() { cancel = true; super.onDestroy() }   // background recordings keep running
 
     // ------------------------------------------------------------------ file
     private fun transcribeFile(uri: Uri) {
@@ -104,43 +107,51 @@ class TranscribeActivity : BasePage() {
         }
     }
 
-    // ------------------------------------------------------------------ meeting
+    // ------------------------------------------------------------------ long recordings (background service)
+    private var shownSaved: File? = null
+
     private fun toggleMeeting() {
-        if (recorder != null) { stopMeeting(); return }
+        if (com.v2text.app.service.MeetingService.isRecording) { com.v2text.app.service.MeetingService.stop(this); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); return
         }
-        startNew("Meeting " + SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date()))
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val pcm = PcmFile(File(cacheDir, "meeting.pcm").apply { delete() })
-        val rec = StreamRecorder(pcm)
-        try { rec.start() } catch (e: Exception) { status.text = "❌ ${e.message}"; return }
-        recorder = rec
-        recordBtn.text = "■ Stop meeting"
-        val tr = transcriber()
-        var done = 0
+        startNew("Recording")
+        shownSaved = null
+        com.v2text.app.service.MeetingService.start(this)   // must start from this visible screen (Android 14 rule)
+        watchMeeting()
+    }
+
+    /** Mirror the background recording's live state on screen while this screen is open. */
+    private fun watchMeeting() {
+        liveJob?.cancel()
         liveJob = scope.launch {
-            val started = System.currentTimeMillis()
-            while (isActive && recorder != null) {
-                delay(2000)
-                status.text = "Recording ${fmt(((System.currentTimeMillis() - started) / 1000).toInt())} · transcribed to ${fmt(done / 16000)}"
-                val avail = pcm.samples
-                if (avail - done > 16000 * 10) {
-                    done = withContext(Dispatchers.Default) { tr.run(pcm, done, avail, final = false, onSegments = { add(it, avail) }) }
+            while (isActive) {
+                val st = com.v2text.app.service.MeetingService.state
+                if (st != null) {
+                    recordBtn.text = if (st.recording) "■ Stop recording" else "● Record a talk or meeting"
+                    status.text = if (st.recording) "${st.status} · transcribed to ${fmt(st.transcribedSec)} · you can lock the " +
+                        "screen or switch apps" else st.status
+                    if (st.segments.size != segments.size) {
+                        title = st.title; segments = st.segments.toMutableList()
+                        transcriptView.text = segments.joinToString("\n") { "[${fmt((it.startMs / 1000).toInt())}] ${it.text}" }
+                    }
+                    val saved = st.savedFile
+                    if (!st.recording && saved != null && saved != shownSaved) {
+                        shownSaved = saved
+                        app.transcripts.load(saved)?.let { openSaved(it) }
+                        renderRecent()
+                    }
+                    if (!st.recording && !st.status.startsWith("Finishing")) break
                 }
+                delay(1000)
             }
-            // stopped: transcribe the rest
-            status.text = "Finishing the transcript…"
-            withContext(Dispatchers.Default) { tr.run(pcm, done, pcm.samples, final = true, onSegments = { add(it, pcm.samples) }) }
-            finishTranscript("Meeting saved: ${fmt(pcm.samples / 16000)}.")
-            pcm.file.delete()
         }
     }
 
-    private fun stopMeeting() {
-        recorder?.stop(); recorder = null
-        recordBtn.text = "● Record a meeting"
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    override fun onResume() {
+        super.onResume()
+        val st = com.v2text.app.service.MeetingService.state
+        if (st != null && (st.recording || st.status.startsWith("Finishing"))) watchMeeting()
     }
 
     // ------------------------------------------------------------------ shared
@@ -150,7 +161,7 @@ class TranscribeActivity : BasePage() {
     }
 
     private fun startNew(t: String) {
-        title = t; segments = mutableListOf(); summary = null
+        title = t; segments = mutableListOf(); summary = null; savedFile = null
         resultBox.removeAllViews(); transcriptView.text = ""
     }
 
@@ -252,27 +263,26 @@ class TranscribeActivity : BasePage() {
     }
 
     // ------------------------------------------------------------------ recent transcripts (on the phone)
-    private fun save() {
-        val arr = JSONArray(); segments.forEach { arr.put(JSONObject().put("s", it.startMs).put("e", it.endMs).put("t", it.text)) }
-        val f = File(dir, title.hashCode().toUInt().toString() + ".json")
-        f.writeText(JSONObject().put("title", title).put("summary", summary).put("segments", arr).toString())
+    private var savedFile: File? = null
+
+    private fun save() { savedFile = app.transcripts.save(title, segments, summary, savedFile) }
+
+    private fun openSaved(t: com.v2text.app.data.TranscriptStore.Saved) {
+        title = t.title; summary = t.summary; savedFile = t.file
+        segments = t.segments.toMutableList()
+        transcriptView.text = segments.joinToString("\n") { "[${fmt((it.startMs / 1000).toInt())}] ${it.text}" }
+        renderActions()
     }
 
     private fun renderRecent() {
         recentBox.removeAllViews()
-        val files = dir.listFiles()?.sortedByDescending { it.lastModified() }?.take(20).orEmpty()
+        val files = app.transcripts.recent()
         if (files.isEmpty()) recentBox.p("Nothing yet.", 13f, 0.6f)
         files.forEach { f ->
-            val o = runCatching { JSONObject(f.readText()) }.getOrNull() ?: return@forEach
+            val t = app.transcripts.load(f) ?: return@forEach
             val r = recentBox.row()
-            r.addView(TextView(this).apply { text = o.optString("title"); textSize = 14f }, LinearLayout.LayoutParams(0, -2, 2f))
-            r.smallButton("Open") {
-                title = o.optString("title"); summary = o.optString("summary").takeIf { it.isNotBlank() && it != "null" }
-                val a = o.getJSONArray("segments")
-                segments = (0 until a.length()).map { a.getJSONObject(it).let { j -> Segment(j.getLong("s"), j.getLong("e"), j.getString("t")) } }.toMutableList()
-                transcriptView.text = segments.joinToString("\n") { "[${fmt((it.startMs / 1000).toInt())}] ${it.text}" }
-                renderActions()
-            }
+            r.addView(TextView(this).apply { text = t.title; textSize = 14f }, LinearLayout.LayoutParams(0, -2, 2f))
+            r.smallButton("Open") { openSaved(t) }
             r.smallButton("Delete") { f.delete(); renderRecent() }
         }
     }

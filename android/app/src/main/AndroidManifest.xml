@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Keeps live transcription of long recordings running with the screen off (released when finished) -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Used for model downloads, and for cloud speech / AI only when the user turns them on with their own key. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
@@ -54,6 +56,10 @@
         <activity android:name=".ui.ShortcutsActivity" android:exported="false" android:label="Voice shortcuts" />
         <activity android:name=".ui.TranscribeActivity" android:exported="false" android:label="Transcribe files &amp; meetings"
             android:windowSoftInputMode="adjustResize" />
+
+        <service android:name=".service.MeetingService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <service android:name=".service.BubbleService"
             android:exported="false"

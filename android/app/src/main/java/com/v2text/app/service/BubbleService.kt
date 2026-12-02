@@ -70,6 +70,7 @@ class BubbleService : Service() {
         when (intent?.action) {
             ACTION_SHOW -> show()
             ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
+            ACTION_RESET_POSITION -> resetPosition()
             ACTION_CANCEL -> cancelTake()
             ACTION_INSERT, ACTION_INSERT_AGAIN -> intent.getLongExtra(EXTRA_ID, -1).let { id ->
                 scope.launch {
@@ -111,6 +112,8 @@ class BubbleService : Service() {
             .setContentText("The microphone is used only while the bubble is red.")
             .setContentIntent(open).setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Turn off", stop).build())
+            .addAction(Notification.Action.Builder(null, "Bring bubble back", PendingIntent.getService(this, 4,
+                Intent(this, BubbleService::class.java).setAction(ACTION_RESET_POSITION), PendingIntent.FLAG_IMMUTABLE)).build())
             .build()
     }
 
@@ -135,7 +138,7 @@ class BubbleService : Service() {
         val size = (64 * resources.displayMetrics.density).toInt()
         val prefs = getSharedPreferences("bubble", Context.MODE_PRIVATE)
         params = WindowManager.LayoutParams(size, size, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,   // no LAYOUT_NO_LIMITS: the bubble must stay on screen
             PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
             x = prefs.getInt("x", resources.displayMetrics.widthPixels - size - 16)
@@ -151,6 +154,7 @@ class BubbleService : Service() {
                 Mode.PROCESSING -> toast("Still processing the last dictation…")
             }
         }
+        params?.let { clampToScreen(it, snap = false) }
         wm.addView(v, params)
         bubble = v
         // Load the speech model now so the first dictation isn't slow.
@@ -187,6 +191,7 @@ class BubbleService : Service() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (dragging) {
+                        clampToScreen(p, snap = true); wm.updateViewLayout(v, p)
                         getSharedPreferences("bubble", Context.MODE_PRIVATE).edit().putInt("x", p.x).putInt("y", p.y).apply()
                         return true
                     }
@@ -201,6 +206,33 @@ class BubbleService : Service() {
             }
             return true
         }
+    }
+
+    /**
+     * Keep the bubble fully inside the visible screen, never under the status bar or the navigation bar (where Android
+     * takes the touches for its own gestures, so a bubble there can't be grabbed again). With [snap], move it to the
+     * nearest side edge, like chat-head bubbles.
+     */
+    private fun clampToScreen(p: WindowManager.LayoutParams, snap: Boolean) {
+        val metrics = wm.currentWindowMetrics
+        val ins = metrics.windowInsets.getInsetsIgnoringVisibility(
+            android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+        val w = metrics.bounds.width(); val h = metrics.bounds.height()
+        val size = p.width; val margin = (8 * resources.displayMetrics.density).toInt()
+        val minX = ins.left + margin; val maxX = w - ins.right - size - margin
+        val minY = ins.top + margin; val maxY = h - ins.bottom - size - margin
+        p.x = if (snap) (if (p.x + size / 2 < w / 2) minX else maxX) else p.x.coerceIn(minX, maxOf(minX, maxX))
+        p.y = p.y.coerceIn(minY, maxOf(minY, maxY))
+    }
+
+    /** Bring a lost bubble back to the right edge, a third of the way down. */
+    private fun resetPosition() {
+        val p = params ?: return
+        val v = bubble ?: return
+        p.x = Int.MAX_VALUE; p.y = resources.displayMetrics.heightPixels / 3
+        clampToScreen(p, snap = false); wm.updateViewLayout(v, p)
+        getSharedPreferences("bubble", Context.MODE_PRIVATE).edit().putInt("x", p.x).putInt("y", p.y).apply()
+        panel?.let { try { wm.removeView(it) } catch (_: Exception) {} ; panel = null }
     }
 
     private fun startTake() {
@@ -364,6 +396,7 @@ class BubbleService : Service() {
     companion object {
         const val ACTION_SHOW = "com.v2text.SHOW"
         const val ACTION_STOP = "com.v2text.STOP"
+        const val ACTION_RESET_POSITION = "com.v2text.RESET_POSITION"
         const val ACTION_CANCEL = "com.v2text.CANCEL"
         const val ACTION_INSERT = "com.v2text.INSERT"
         const val ACTION_INSERT_AGAIN = "com.v2text.INSERT_AGAIN"
@@ -377,6 +410,10 @@ class BubbleService : Service() {
 
         fun start(ctx: Context) = ctx.startForegroundService(Intent(ctx, BubbleService::class.java).setAction(ACTION_SHOW))
         fun stop(ctx: Context) = ctx.startService(Intent(ctx, BubbleService::class.java).setAction(ACTION_STOP))
+        fun resetPosition(ctx: Context) {
+            ctx.getSharedPreferences("bubble", Context.MODE_PRIVATE).edit().clear().apply()
+            if (running) ctx.startService(Intent(ctx, BubbleService::class.java).setAction(ACTION_RESET_POSITION))
+        }
     }
 
     override fun onCreate() { super.onCreate(); running = true }

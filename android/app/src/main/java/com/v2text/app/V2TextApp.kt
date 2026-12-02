@@ -16,6 +16,7 @@ class V2TextApp : Application() {
     lateinit var db: HistoryDb; private set
     lateinit var models: ModelManager; private set
     lateinit var controller: DictationController; private set
+    val transcripts by lazy { com.v2text.app.data.TranscriptStore(this) }
 
     val whisper by lazy {
         WhisperEngine({ settings.model?.let { File(models.dir, it) } }, { settings.threads }, { settings.beamSize }, { settings.fastWindow })

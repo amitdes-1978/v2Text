@@ -62,6 +62,7 @@ class MainActivity : BasePage() {
         root.h2("4 · Dictate")
         val dict = root.card()
         bubbleBtn = dict.button("Start bubble") { toggleBubble() }
+        dict.button("Bubble lost? Bring it back") { BubbleService.resetPosition(this); toast("Bubble moved back to the right edge") }
         dict.p("Tap the bubble to start, tap again to stop. Or hold it while you speak. Drag it to move it. " +
             "Works over WhatsApp, Gmail, Samsung Notes and other apps, alongside your normal keyboard.", 12f, 0.7f)
         dict.p("Try it here:", 13f, 0.8f)
